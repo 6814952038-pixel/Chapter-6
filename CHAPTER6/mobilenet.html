@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TensorFlow.js Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+</head>
+<body>
+    <h1>TensorFlow.js Image Classification Test</h1>
+    <input type="file" id="imageUploader" accept="image/*" disabled />
+    <div id="result"><p>Loading model...</p></div>
+    <img id="uploadedImage" style="max-width: 300px; display: none;" alt="Uploaded Preview" />
+
+    <script>
+        const imageUploader = document.getElementById('imageUploader');
+        const resultDiv = document.getElementById('result');
+        const uploadedImage = document.getElementById('uploadedImage');
+
+        async function classifyImage(model, labels, imgElement) {
+            const probs = tf.tidy(() => {
+                const tensor = tf.browser.fromPixels(imgElement)
+                    .resizeBilinear([224, 224])
+                    .toFloat()
+                    .div(255)
+                    .expandDims();
+                // โมเดลให้คะแนนดิบ 1001 ค่า: แปลงเป็นความน่าจะเป็น แล้วตัดช่องแรก (background) ออก
+                return tf.softmax(model.predict(tensor)).slice([0, 1], [1, 1000]);
+            });
+            const data = await probs.data();
+            probs.dispose();
+
+            const best = data.indexOf(Math.max(...data));
+            resultDiv.innerHTML = `
+                <p>Prediction: <strong>${labels[best][1]}</strong></p>
+                <p>Confidence: ${(data[best] * 100).toFixed(2)}%</p>
+            `;
+        }
+
+        async function main() {
+            const model = await tf.loadGraphModel(
+                'https://tfhub.dev/google/tfjs-model/imagenet/mobilenet_v2_100_224/classification/3/default/1',
+                { fromTFHub: true });
+            const labels = await fetch('https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json')
+                .then(res => res.json());
+
+            resultDiv.innerHTML = '<p>Upload an image to classify.</p>';
+            imageUploader.disabled = false;
+
+            imageUploader.addEventListener('change', (event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                uploadedImage.onload = () => classifyImage(model, labels, uploadedImage);
+                uploadedImage.src = URL.createObjectURL(file);
+                uploadedImage.style.display = 'block';
+            });
+        }
+
+        main().catch(error => {
+            resultDiv.textContent = 'Error: ' + error.message;
+            console.error(error);
+        });
+    </script>
+</body>
+</html>
